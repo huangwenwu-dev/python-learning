@@ -14,6 +14,14 @@ def _fake_request() -> httpx.Request:
 
 
 @pytest.fixture(autouse=True)
+def silence_file_log():
+    """测试期间临时摘掉 trip_agent 的文件日志 handler，不让测试往 trip.log 写东西。"""
+    trip_agent.logger.removeHandler(trip_agent._file_handler)
+    yield
+    trip_agent.logger.addHandler(trip_agent._file_handler)
+
+
+@pytest.fixture(autouse=True)
 def guard_llm(monkeypatch):
     """每个测试默认把 trip_agent.llm 换成一调用就报错的假对象，防止漏 mock 真调 DeepSeek。"""
     guard = Mock()
@@ -88,3 +96,35 @@ def test_route_by_decision_rejects_on_reject():
 def test_route_by_decision_rejects_on_typo():
     state = {"decision": "好的"}
     assert trip_agent.route_by_decision(state) == "replan"
+
+
+# 第5组：validate_trip_request（投单安检门）
+def test_validate_trip_request_normal_order_passes():
+    result = trip_agent.validate_trip_request({"city": "哈尔滨", "days": 2})
+    assert result == {"city": "哈尔滨", "days": 2}
+
+
+def test_validate_trip_request_blocks_missing_days():
+    result = trip_agent.validate_trip_request({"city": "哈尔滨"})
+    assert result is None
+
+
+def test_validate_trip_request_blocks_days_as_chinese_number():
+    result = trip_agent.validate_trip_request({"city": "哈尔滨", "days": "三"})
+    assert result is None
+
+
+def test_validate_trip_request_blocks_days_zero():
+    result = trip_agent.validate_trip_request({"city": "哈尔滨", "days": 0})
+    assert result is None
+
+
+def test_validate_trip_request_accepts_days_as_numeric_string():
+    result = trip_agent.validate_trip_request({"city": "哈尔滨", "days": "3"})
+    assert result["days"] == 3
+    assert isinstance(result["days"], int)
+
+
+def test_validate_trip_request_blocks_blank_city():
+    result = trip_agent.validate_trip_request({"city": "   ", "days": 2})
+    assert result is None

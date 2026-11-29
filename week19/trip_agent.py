@@ -12,6 +12,7 @@ from langgraph.types import interrupt, Command
 from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
 from openai import AuthenticationError, APIConnectionError, APITimeoutError, RateLimitError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 load_dotenv()
 # max_retries=0：关掉 DeepSeek 客户端（openai SDK）自带的重试，只用 _invoke_with_retry 这一层
@@ -30,6 +31,41 @@ _file_handler.setFormatter(logging.Formatter(
 ))
 logger.addHandler(_file_handler)
 logger.propagate = False  # 不往 root logger 冒泡，屏幕上只保留原有的 print
+
+
+# 投单安检门：graph.invoke 之前先校验投单
+class TripRequest(BaseModel):
+    city: str
+    days: int = Field(ge=1, le=15)
+
+    @field_validator("city")
+    @classmethod
+    def _city_not_blank(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("城市不能为空")
+        return v
+
+
+def validate_trip_request(payload: dict) -> dict | None:
+    try:
+        req = TripRequest(**payload)
+    except ValidationError as e:
+        first = e.errors()[0]
+        field = first["loc"][0] if first["loc"] else "?"
+        raw = payload.get(field, "（未提供）")
+        if field == "days" and first["type"] != "missing":
+            message = "天数要写 1~15 之间的整数"
+        else:
+            message = {"city": "请先输入城市", "days": "请先输入天数"}.get(field, "投单格式不对")
+        logger.warning(
+            f"投单校验不通过：字段={field}，问题={first['type']}，原值={raw!r}",
+            extra={"node": "entry_check", "thread_id": "-"},
+        )
+        print(f"✗ {message}")
+        return None
+    return {"city": req.city, "days": req.days}
+
 
 # 缓存：按 版本号|城市|天数|style 做键，weather 不进键（已经折算成 style 了）
 PROMPT_VERSION = "v1"
@@ -249,13 +285,18 @@ graph = builder.compile(checkpointer=InMemorySaver())
 if __name__ == "__main__":
     config = {"configurable": {"thread_id": "trip-3"}}
 
-    first = graph.invoke({"city": "哈尔滨", "days": 2, "logs": ["进门"]}, config)
-    print("暂停,请示内容:", first["__interrupt__"][0].value)
-    print("暂停中 next:", graph.get_state(config).next)
+    validated = validate_trip_request({"city": "哈尔滨", "days": 2})
 
-    decision = input("主管意见(批准/拒绝):").strip()
+    if validated is None:
+        pass
+    else:
+        first = graph.invoke({**validated, "logs": ["进门"]}, config)
+        print("暂停,请示内容:", first["__interrupt__"][0].value)
+        print("暂停中 next:", graph.get_state(config).next)
 
-    final = graph.invoke(Command(resume=decision), config)
-    print("最终单子:", final)
+        decision = input("主管意见(批准/拒绝):").strip()
 
-    print(graph.get_graph().draw_mermaid())
+        final = graph.invoke(Command(resume=decision), config)
+        print("最终单子:", final)
+
+        print(graph.get_graph().draw_mermaid())
