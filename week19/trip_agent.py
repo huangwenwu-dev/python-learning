@@ -1,5 +1,4 @@
 import logging
-import random
 import time
 from pathlib import Path
 from typing import Annotated, TypedDict
@@ -13,7 +12,11 @@ from langchain.chat_models import init_chat_model
 from openai import AuthenticationError, APIConnectionError, APITimeoutError, RateLimitError
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from utils import read_cache as _utils_read_cache, write_cache as _utils_write_cache
+from utils import (
+    invoke_with_retry as _utils_invoke_with_retry,
+    read_cache as _utils_read_cache,
+    write_cache as _utils_write_cache,
+)
 
 load_dotenv()
 # max_retries=0：关掉 DeepSeek 客户端（openai SDK）自带的重试，只用 _invoke_with_retry 这一层
@@ -112,22 +115,8 @@ def check_weather(state: TripState, config: RunnableConfig):
     return {"weather": weather, "logs": ["check_weather 来过"]}
 
 
-_RETRYABLE_ERRORS = (APIConnectionError, APITimeoutError, RateLimitError)
-_RETRY_DELAYS = [2, 4, 8]
-
-
 def _invoke_with_retry(prompt: str, node: str, config: RunnableConfig):
-    for attempt, delay in enumerate(_RETRY_DELAYS):
-        try:
-            return llm.invoke(prompt).content
-        except _RETRYABLE_ERRORS as e:
-            wait = delay + random.uniform(0, 1)
-            _log(
-                logging.WARNING, node, config,
-                f"第{attempt + 1}次重试，异常类名={type(e).__name__}，等待{wait:.1f}秒",
-            )
-            time.sleep(wait)
-    return llm.invoke(prompt).content
+    return _utils_invoke_with_retry(llm, prompt, logger, node, config)
 
 
 def _read_cache(key: str, config: RunnableConfig) -> str | None:

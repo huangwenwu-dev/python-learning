@@ -1,11 +1,33 @@
 import json
 import logging
+import random
+import time
 from pathlib import Path
+
+from openai import APIConnectionError, APITimeoutError, RateLimitError
 
 
 def _log(logger, level, node, config, message) -> None:
     thread_id = config.get("configurable", {}).get("thread_id", "unknown")
     logger.log(level, message, extra={"node": node, "thread_id": thread_id})
+
+
+_RETRYABLE_ERRORS = (APIConnectionError, APITimeoutError, RateLimitError)
+_RETRY_DELAYS = [2, 4, 8]
+
+
+def invoke_with_retry(llm, prompt: str, logger, node: str, config):
+    for attempt, delay in enumerate(_RETRY_DELAYS):
+        try:
+            return llm.invoke(prompt).content
+        except _RETRYABLE_ERRORS as e:
+            wait = delay + random.uniform(0, 1)
+            _log(
+                logger, logging.WARNING, node, config,
+                f"第{attempt + 1}次重试，异常类名={type(e).__name__}，等待{wait:.1f}秒",
+            )
+            time.sleep(wait)
+    return llm.invoke(prompt).content
 
 
 def read_cache(key: str, cache_file, logger, node: str, config) -> str | None:
