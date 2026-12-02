@@ -13,7 +13,9 @@ from openai import AuthenticationError, APIConnectionError, APITimeoutError, Rat
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from utils import (
+    build_logger as _utils_build_logger,
     invoke_with_retry as _utils_invoke_with_retry,
+    log as _utils_log,
     read_cache as _utils_read_cache,
     write_cache as _utils_write_cache,
 )
@@ -26,15 +28,7 @@ llm = init_chat_model("deepseek-v4-pro", model_provider="deepseek", max_retries=
 LOG_DIR = Path(__file__).resolve().parent / "logs"
 LOG_DIR.mkdir(exist_ok=True)
 
-logger = logging.getLogger("trip_agent")
-logger.setLevel(logging.DEBUG)
-_file_handler = logging.FileHandler(LOG_DIR / "trip.log", encoding="utf-8")  # 默认 mode="a"，接着写不覆盖
-_file_handler.setFormatter(logging.Formatter(
-    "%(asctime)s.%(msecs)03d | %(levelname)s | %(node)s | %(thread_id)s | %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S",
-))
-logger.addHandler(_file_handler)
-logger.propagate = False  # 不往 root logger 冒泡，屏幕上只保留原有的 print
+logger, _file_handler = _utils_build_logger("trip_agent", LOG_DIR / "trip.log")  # 文件默认 mode="a"，接着写不覆盖
 
 
 # 投单安检门：graph.invoke 之前先校验投单
@@ -82,8 +76,7 @@ def _cache_key(city: str, days: int, style: str) -> str:
 
 
 def _log(level: int, node: str, config: RunnableConfig, message: str) -> None:
-    thread_id = config.get("configurable", {}).get("thread_id", "unknown")
-    logger.log(level, message, extra={"node": node, "thread_id": thread_id})
+    _utils_log(logger, level, node, config, message)
 
 
 # ① 单子长什么样
