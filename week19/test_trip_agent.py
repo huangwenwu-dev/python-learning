@@ -2,7 +2,7 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
-from openai import APIConnectionError, AuthenticationError
+from openai import APIConnectionError, APITimeoutError, AuthenticationError
 
 import trip_agent
 
@@ -85,6 +85,22 @@ def test_invoke_with_retry_raises_immediately_on_auth_error(monkeypatch):
         trip_agent._invoke_with_retry("随便一个prompt", "make_itinerary", CONFIG)
 
     assert fake_llm.invoke.call_count == 1
+
+
+def test_invoke_with_retry_succeeds_after_timeout(monkeypatch):
+    fake_llm = Mock()
+    timeout_err = APITimeoutError(request=_fake_request())
+    fake_llm.invoke.side_effect = [
+        timeout_err,
+        Mock(content="测试行程"),
+    ]
+    monkeypatch.setattr(trip_agent, "llm", fake_llm)
+    monkeypatch.setattr(trip_agent.time, "sleep", Mock())
+
+    result = trip_agent._invoke_with_retry("随便一个prompt", "make_itinerary", CONFIG)
+
+    assert result == "测试行程"
+    assert fake_llm.invoke.call_count == 2
 
 
 # 第4组：route_by_decision

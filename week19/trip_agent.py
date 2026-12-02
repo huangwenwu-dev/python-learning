@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 
 load_dotenv()
 # max_retries=0：关掉 DeepSeek 客户端（openai SDK）自带的重试，只用 _invoke_with_retry 这一层
-llm = init_chat_model("deepseek-v4-pro", model_provider="deepseek", max_retries=0)
+llm = init_chat_model("deepseek-v4-pro", model_provider="deepseek", max_retries=0, timeout=60)
 
 # 日志：按本文件所在目录定位 logs/trip.log，不管从哪个目录运行都写到 week18/logs/ 下
 LOG_DIR = Path(__file__).resolve().parent / "logs"
