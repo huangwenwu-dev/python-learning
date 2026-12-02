@@ -1,4 +1,3 @@
-import json
 import logging
 import random
 import time
@@ -13,6 +12,8 @@ from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
 from openai import AuthenticationError, APIConnectionError, APITimeoutError, RateLimitError
 from pydantic import BaseModel, Field, ValidationError, field_validator
+
+from utils import read_cache as _utils_read_cache, write_cache as _utils_write_cache
 
 load_dotenv()
 # max_retries=0：关掉 DeepSeek 客户端（openai SDK）自带的重试，只用 _invoke_with_retry 这一层
@@ -130,37 +131,11 @@ def _invoke_with_retry(prompt: str, node: str, config: RunnableConfig):
 
 
 def _read_cache(key: str, config: RunnableConfig) -> str | None:
-    if not CACHE_FILE.exists():
-        return None
-    try:
-        with open(CACHE_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, json.JSONDecodeError) as e:
-        _log(logging.WARNING, "make_itinerary", config, f"缓存文件读取失败，当作未命中，异常类名={type(e).__name__}")
-        return None
-    if not isinstance(data, dict):
-        _log(logging.WARNING, "make_itinerary", config, "缓存文件内容不是字典，当作未命中")
-        return None
-    return data.get(key)
+    return _utils_read_cache(key, CACHE_FILE, logger, "make_itinerary", config)
 
 
 def _write_cache(key: str, value: str, config: RunnableConfig) -> None:
-    try:
-        CACHE_DIR.mkdir(exist_ok=True)
-        data = {}
-        if CACHE_FILE.exists():
-            try:
-                with open(CACHE_FILE, "r", encoding="utf-8") as f:
-                    loaded = json.load(f)
-                if isinstance(loaded, dict):
-                    data = loaded
-            except (OSError, json.JSONDecodeError):
-                data = {}
-        data[key] = value
-        with open(CACHE_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-    except OSError as e:
-        _log(logging.WARNING, "make_itinerary", config, f"缓存写入失败，异常类名={type(e).__name__}")
+    _utils_write_cache(key, value, CACHE_FILE, logger, "make_itinerary", config)
 
 
 # ④ 任务2:生成行程
