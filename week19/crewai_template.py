@@ -103,6 +103,7 @@ task_2 = Task(
 # 这个算法只在顺序执行下成立；换成并发/hierarchical 之后时间差就不再等于那一站自己花的时间（不会报错，但数字是错的）。
 # tracing=False：关掉"首次执行后问要不要分享执行轨迹给 CrewAI"这个提示，这个开关在创建追踪会话之前就拦住，
 # 不会上传任何数据；不影响别的统计/遥测功能。
+# 加第三个角色时，这一行的agents和tasks也要跟着加
 crew = Crew(agents=[role_1, role_2], tasks=[task_1, task_2], process=Process.sequential, tracing=False)
 
 
